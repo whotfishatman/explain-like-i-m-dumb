@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -11,13 +11,60 @@ import {
   Shuffle,
   X,
 } from 'lucide-react';
+import { ready, generate, promptFor } from './localModel';
 import { topics } from './topics';
 
 const levels = ['Potato', 'Teen', 'Everyday', 'Professional', 'Scholar'];
 
 export default function App() {
   const result = useRef<HTMLElement>(null);
-  const [topic, setTopic] = useState(topics[0]);
+  const [topic, setTopic] = useState<
+    Pick<(typeof topics)[number], 'title' | 'answers'>
+  >(topics[0]);
+  const [available, setAvailable] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const request = useRef<AbortController>();
+  const [compare, setCompare] = useState(false);
+  const [promptStatus, setPromptStatus] = useState('');
+  useEffect(() => {
+    ready().then(setAvailable);
+    return () => request.current?.abort();
+  }, []);
+  const custom = !topics.some((item) => item === topic);
+  function cancel() {
+    request.current?.abort();
+    request.current = undefined;
+    setProgress(0);
+  }
+  async function run() {
+    cancel();
+    const controller = new AbortController();
+    request.current = controller;
+    setError('');
+    setPromptStatus('');
+    const timeout = window.setTimeout(() => controller.abort(), 120000);
+    try {
+      const next = await generate(query.trim(), controller.signal, setProgress);
+      if (request.current === controller && !controller.signal.aborted)
+        choose(next);
+    } catch {
+      if (request.current === controller)
+        setError(
+          'Couldn’t finish locally. Try a shorter question or copy the prompt.',
+        );
+    } finally {
+      clearTimeout(timeout);
+      if (request.current === controller) cancel();
+    }
+  }
+  async function copyPrompt() {
+    try {
+      await navigator.clipboard.writeText(promptFor(query.trim()));
+      setPromptStatus('Prompt copied. Paste it into your preferred AI chat.');
+    } catch {
+      setPromptStatus('manual');
+    }
+  }
   const [query, setQuery] = useState(topics[0].title);
   const [level, setLevel] = useState(2);
   const [error, setError] = useState('');
@@ -26,6 +73,8 @@ export default function App() {
   const copied = copy.text === answer && copy.message === 'Copied';
 
   function choose(next: typeof topic) {
+    cancel();
+    setPromptStatus('');
     setQuery(next.title);
     setTopic(next);
     if (window.matchMedia('(max-width: 900px)').matches)
@@ -35,13 +84,23 @@ export default function App() {
   }
 
   function explain() {
+    if (!query.trim() || progress) return;
+    if (
+      available &&
+      !topics.some(
+        (item) => item.title.toLowerCase() === query.trim().toLowerCase(),
+      )
+    ) {
+      void run();
+      return;
+    }
     const matches = topics.filter((item) => item.match.test(query));
     if (matches.length === 1) choose(matches[0]);
     else
       setError(
         matches.length
           ? 'Choose just one topic below.'
-          : 'This demo covers the four topics below. Pick one to try it.',
+          : 'No matching lesson. Copy a five-level prompt to use in an AI chat.',
       );
   }
 
@@ -91,11 +150,18 @@ export default function App() {
             <div className="field">
               <textarea
                 id="question"
-                placeholder="Ask about a topic below…"
+                maxLength={2000}
+                placeholder={
+                  available
+                    ? 'Ask a question or paste a passage…'
+                    : 'Search the lessons below…'
+                }
                 value={query}
                 aria-describedby="hint"
                 aria-invalid={!!error}
                 onChange={(event) => {
+                  cancel();
+                  setPromptStatus('');
                   setQuery(event.target.value);
                   setError('');
                 }}
@@ -109,6 +175,8 @@ export default function App() {
                   type="button"
                   aria-label="Clear question"
                   onClick={(event) => {
+                    cancel();
+                    setPromptStatus('');
                     setQuery('');
                     setError('');
                     event.currentTarget.form
@@ -121,11 +189,47 @@ export default function App() {
               )}
             </div>
             {error && <p role="alert">{error}</p>}
-            <button className="submit" disabled={!query.trim()}>
-              Explain this <ArrowRight size={20} />
+            <button className="submit" disabled={!query.trim() || !!progress}>
+              {progress
+                ? 'Writing level ' + progress + ' of 5…'
+                : 'Explain this'}{' '}
+              <ArrowRight size={20} />
             </button>
+            <div className="tools">
+              <span id="hint">
+                {available
+                  ? 'Custom text uses on-device AI'
+                  : 'Built-in lessons only'}{' '}
+                · {query.length}/2000
+              </span>
+              {progress ? (
+                <button type="button" onClick={cancel}>
+                  Cancel
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!query.trim()}
+                  onClick={copyPrompt}
+                >
+                  Copy prompt
+                </button>
+              )}
+            </div>
+            <div role="status">
+              {promptStatus === 'manual' ? (
+                <textarea
+                  readOnly
+                  aria-label="Five-level prompt"
+                  value={promptFor(query.trim())}
+                  onFocus={(e) => e.target.select()}
+                />
+              ) : (
+                promptStatus
+              )}
+            </div>
             <div className="examples">
-              <span id="hint">Demo topics</span>
+              <span>Explore {topics.length} lessons</span>
               <button
                 type="button"
                 onClick={() => {
@@ -177,9 +281,39 @@ export default function App() {
               <small>
                 <BookOpen size={16} /> Level {level + 1} of 5 · {levels[level]}
               </small>
-              <h3>{topic.title}</h3>
+              <h3>{custom ? 'Your question' : topic.title}</h3>
+              {custom && (
+                <details>
+                  <summary>View original text</summary>
+                  {topic.title}
+                </details>
+              )}
               <p>{answer}</p>
             </div>
+            <button
+              className="compare"
+              aria-expanded={compare}
+              onClick={() => setCompare(!compare)}
+            >
+              {compare ? 'Hide other levels' : 'Compare all levels'}{' '}
+              <span aria-hidden="true">{compare ? '−' : '+'}</span>
+            </button>
+            {compare &&
+              levels.map((name, index) =>
+                index === level ? null : (
+                  <div className="extra" key={name}>
+                    <small>
+                      Level {index + 1} · {name}
+                    </small>
+                    <p>{topic.answers[index]}</p>
+                  </div>
+                ),
+              )}
+            {custom && (
+              <p className="notice">
+                Generated on this device. Check important details.
+              </p>
+            )}
             <div role="status">{copy.text === answer && copy.message}</div>
           </section>
         </div>

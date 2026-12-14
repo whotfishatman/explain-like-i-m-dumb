@@ -353,3 +353,61 @@ footer span a {
     grid-column: span 3;
   }
 }
+.tools,
+.compare {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tools {
+  color: #515970;
+  font-size: 13px;
+  margin-top: -10px;
+}
+.tools button {
+  color: var(--blue);
+  min-height: 36px;
+}
+.tools button:disabled {
+  opacity: 0.5;
+}
+.tools button:hover {
+  text-decoration: underline;
+}
+.examples {
+  margin-top: 16px;
+}
+.compare,
+.extra {
+  width: 100%;
+  border-top: 1px solid #ffffff55;
+  border-radius: 0;
+  padding-top: 16px;
+  margin-top: 24px;
+}
+.compare span {
+  font-size: 22px;
+  line-height: 1;
+}
+.extra p {
+  margin-top: 8px;
+  font-size: 17px;
+}
+.answer,
+.extra {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+summary {
+  cursor: pointer;
+  margin-bottom: 12px;
+}
+.notice {
+  font-size: 13px;
+  margin-top: 16px;
+}
+[role='status']:empty {
+  display: none;
+}
